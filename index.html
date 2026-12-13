@@ -61,6 +61,13 @@
             font-weight: bold;
             font-size: 18px;
         }
+        .error {
+            color: #d32f2f;
+            background: #ffebee;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+        }
     </style>
 </head>
 <body>
@@ -93,7 +100,6 @@
         const ctx = canvas.getContext('2d');
         let drawing = false;
 
-        // Resize canvas resolution
         function resizeCanvas() {
             canvas.width = canvas.offsetWidth;
             canvas.height = canvas.offsetHeight;
@@ -101,7 +107,6 @@
         window.onload = resizeCanvas;
         window.onresize = resizeCanvas;
 
-        // Drawing events
         function getPos(e) {
             const rect = canvas.getBoundingClientRect();
             const clientX = e.clientX || (e.touches && e.touches[0].clientX);
@@ -124,11 +129,10 @@
 
         async function loadSubmission() {
             if (!token) {
-                document.getElementById('loading').innerText = "Token tidak valid.";
+                document.getElementById('loading').innerHTML = "<div class='error'>Token tidak valid atau tidak ditemukan di URL.</div>";
                 return;
             }
             try {
-                // Fetch all submissions and find matching remote_sign_token in form_data
                 const { data, error } = await supabase.from('submissions').select('*');
                 if (error) throw error;
 
@@ -144,7 +148,7 @@
                 }
 
                 if (!found) {
-                    document.getElementById('loading').innerText = "Dokumen tidak ditemukan atau token sudah kedaluwarsa.";
+                    document.getElementById('loading').innerHTML = "<div class='error'>Dokumen tidak ditemukan atau token sudah kedaluwarsa. (Token: " + token + ")</div>";
                     return;
                 }
 
@@ -160,18 +164,16 @@
                 `;
             } catch (err) {
                 console.error(err);
-                document.getElementById('loading').innerText = "Gagal memuat data dari server.";
+                document.getElementById('loading').innerHTML = `<div class='error'>Gagal memuat dari server:<br>${err.message || JSON.stringify(err)}</div>`;
             }
         }
 
         async function submitSignature() {
             if (!submissionId) return;
             const dataURL = canvas.toDataURL('image/png');
-            // Remove data:image/png;base64, prefix
             const base64Data = dataURL.replace(/^data:image\/png;base64,/, "");
 
             try {
-                // Fetch current submission form_data
                 const { data, error } = await supabase.from('submissions').select('form_data').eq('id', submissionId).single();
                 if (error) throw error;
 
