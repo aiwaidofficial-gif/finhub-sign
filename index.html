@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Persetujuan & Tanda Tangan Kredit - FinHub</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -90,7 +89,6 @@
     <script>
         const SUPABASE_URL = "https://uismkslbmgrhcksmzrxg.supabase.co";
         const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpc21rc2xibWdyaGNrc216cnhnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNjEzNDMsImV4cCI6MjA5NzkzNzM0M30.BZmwG1C85PpBK_kx2Miye2B1iHxiaCbi3GGfHljgbu4";
-        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         const urlParams = new URLSearchParams(window.location.search);
         const token = urlParams.get('token');
@@ -133,8 +131,14 @@
                 return;
             }
             try {
-                const { data, error } = await supabaseClient.from('submissions').select('*');
-                if (error) throw error;
+                const response = await fetch(`${SUPABASE_URL}/rest/v1/submissions?select=*`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                if (!response.ok) throw new Error("Gagal terhubung ke database: " + response.statusText);
+                const data = await response.json();
 
                 let found = null;
                 for (let sub of data) {
@@ -153,8 +157,6 @@
                 }
 
                 submissionId = found.id;
-                const fd = JSON.parse(found.form_data || '{}');
-
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('content').style.display = 'block';
                 document.getElementById('infoText').innerHTML = `
@@ -164,7 +166,7 @@
                 `;
             } catch (err) {
                 console.error(err);
-                document.getElementById('loading').innerHTML = `<div class='error'>Gagal memuat dari server:<br>${err.message || JSON.stringify(err)}</div>`;
+                document.getElementById('loading').innerHTML = `<div class='error'>Gagal memuat dari server:<br>${err.message}</div>`;
             }
         }
 
@@ -174,18 +176,31 @@
             const base64Data = dataURL.replace(/^data:image\/png;base64,/, "");
 
             try {
-                const { data, error } = await supabaseClient.from('submissions').select('form_data').eq('id', submissionId).single();
-                if (error) throw error;
+                const getRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${submissionId}&select=form_data`, {
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`
+                    }
+                });
+                const rows = await getRes.json();
+                if (!rows || rows.length === 0) throw new Error("Data pengajuan tidak ditemukan");
 
-                const fd = JSON.parse(data.form_data || '{}');
+                const fd = JSON.parse(rows[0].form_data || '{}');
                 fd.remote_sign_status = "SIGNED";
                 fd.remote_sign_signature = base64Data;
 
-                const { error: updateError } = await supabaseClient.from('submissions')
-                    .update({ form_data: JSON.stringify(fd) })
-                    .eq('id', submissionId);
+                const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${submissionId}`, {
+                    method: 'PATCH',
+                    headers: {
+                        'apikey': SUPABASE_KEY,
+                        'Authorization': `Bearer ${SUPABASE_KEY}`,
+                        'Content-Type': 'application/json',
+                        'Prefer': 'return=minimal'
+                    },
+                    body: JSON.stringify({ form_data: JSON.stringify(fd) })
+                });
 
-                if (updateError) throw updateError;
+                if (!patchRes.ok) throw new Error("Gagal menyimpan tanda tangan ke server");
 
                 document.getElementById('content').style.display = 'none';
                 document.getElementById('successMessage').style.display = 'block';
