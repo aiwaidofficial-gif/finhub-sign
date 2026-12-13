@@ -98,7 +98,6 @@
         const submissionId = urlParams.get('subId');
 
         let submissionIdNum = submissionId ? parseInt(submissionId) : null;
-        window.activeSubId = submissionIdNum;
 
         const canvas = document.getElementById('sigCanvas');
         const ctx = canvas.getContext('2d');
@@ -134,51 +133,18 @@
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
-        async function initPage() {
+        function initPage() {
             try {
-                if (!token) {
+                if (!token || !submissionIdNum) {
                     document.getElementById('loading').style.display = 'none';
-                    document.getElementById('errorBox').innerHTML = "<div class='error'>Token tidak valid atau tidak ditemukan di URL.</div>";
+                    document.getElementById('errorBox').innerHTML = "<div class='error'>Link tidak lengkap atau tidak valid. Silakan buat dan kirim ulang link dari aplikasi FinHub.</div>";
                     return;
                 }
 
-                let finalName = customerName;
-                let finalSubId = window.activeSubId;
-
-                // Fallback: if subId is missing, fetch from Supabase using token
-                if (!finalSubId || finalName === 'Nasabah') {
-                    const res = await fetch(`${SUPABASE_URL}/rest/v1/submissions?select=*`, {
-                        headers: {
-                            'apikey': SUPABASE_KEY,
-                            'Authorization': `Bearer ${SUPABASE_KEY}`
-                        }
-                    });
-                    if (res.ok) {
-                        const rows = await res.json();
-                        for (let sub of rows) {
-                            try {
-                                const fd = JSON.parse(sub.form_data || '{}');
-                                if (fd.remote_sign_token === token) {
-                                    finalSubId = sub.id;
-                                    finalName = sub.nama || 'Nasabah';
-                                    break;
-                                }
-                            } catch (e) {}
-                        }
-                    }
-                }
-
-                if (!finalSubId) {
-                    document.getElementById('loading').style.display = 'none';
-                    document.getElementById('errorBox').innerHTML = "<div class='error'>Token tidak ditemukan atau sudah kedaluwarsa di server. (Token: " + token + ")</div>";
-                    return;
-                }
-
-                window.activeSubId = finalSubId;
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('content').style.display = 'block';
                 document.getElementById('infoText').innerHTML = `
-                    <strong>Nama Nasabah:</strong> ${finalName}<br>
+                    <strong>Nama Nasabah:</strong> ${customerName}<br>
                     <strong>Status:</strong> Menunggu Persetujuan & Tanda Tangan
                 `;
                 setTimeout(resizeCanvas, 100);
@@ -189,8 +155,7 @@
         }
 
         async function submitSignature() {
-            const subId = window.activeSubId;
-            if (!subId) {
+            if (!submissionIdNum) {
                 alert("ID Pengajuan tidak valid.");
                 return;
             }
@@ -198,7 +163,8 @@
             const base64Data = dataURL.replace(/^data:image\/png;base64,/, "");
 
             try {
-                const getRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${subId}&select=form_data`, {
+                // Fetch current form_data first
+                const getRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${submissionIdNum}&select=form_data`, {
                     headers: {
                         'apikey': SUPABASE_KEY,
                         'Authorization': `Bearer ${SUPABASE_KEY}`
@@ -213,7 +179,7 @@
                 fd.remote_sign_status = "SIGNED";
                 fd.remote_sign_signature = base64Data;
 
-                const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${subId}`, {
+                const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/submissions?id=eq.${submissionIdNum}`, {
                     method: 'PATCH',
                     headers: {
                         'apikey': SUPABASE_KEY,
