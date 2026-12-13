@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Persetujuan & Tanda Tangan Kredit - FinHub</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+            background: #fff;
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h2 { color: #167092; margin-top: 0; text-align: center; }
+        .info-box {
+            background: #eef7fc;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+        canvas {
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            background: #fff;
+            width: 100%;
+            height: 200px;
+            touch-action: none;
+        }
+        .btn {
+            background-color: #167092;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            width: 100%;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 16px;
+        }
+        .btn:hover { background-color: #12556f; }
+        .btn-secondary {
+            background-color: #ccc;
+            color: #333;
+            margin-top: 8px;
+        }
+        .success {
+            text-align: center;
+            color: #2e7d32;
+            font-weight: bold;
+            font-size: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container" id="app">
+        <h2>FinHub e-Sign Portal</h2>
+        <div id="loading">Memuat data pengajuan...</div>
+        <div id="content" style="display:none;">
+            <div class="info-box" id="infoText"></div>
+            <p><strong>Silakan bubuhkan tanda tangan Anda di bawah ini:</strong></p>
+            <canvas id="sigCanvas"></canvas>
+            <button class="btn btn-secondary" onclick="clearCanvas()">Hapus / Ulang</button>
+            <button class="btn" onclick="submitSignature()">Kirim Tanda Tangan</button>
+        </div>
+        <div id="successMessage" style="display:none;" class="success">
+            <p>✅ Tanda tangan berhasil dikirim!</p>
+            <p style="font-size: 14px; color: #666; font-weight: normal;">Anda dapat menutup halaman ini.</p>
+        </div>
+    </div>
+
+    <script>
+        const SUPABASE_URL = "https://uismkslbmgrhcksmzrxg.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpc21rc2xibWdyaGNrc216cnhnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNjEzNDMsImV4cCI6MjA5NzkzNzM0M30.BZmwG1C85PpBK_kx2Miye2B1iHxiaCbi3GGfHljgbu4";
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+
+        let submissionId = null;
+        const canvas = document.getElementById('sigCanvas');
+        const ctx = canvas.getContext('2d');
+        let drawing = false;
+
+        // Resize canvas resolution
+        function resizeCanvas() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+        }
+        window.onload = resizeCanvas;
+        window.onresize = resizeCanvas;
+
+        // Drawing events
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+            const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+
+        canvas.addEventListener('mousedown', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
+        canvas.addEventListener('mousemove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+        canvas.addEventListener('mouseup', () => { drawing = false; });
+        canvas.addEventListener('mouseleave', () => { drawing = false; });
+
+        canvas.addEventListener('touchstart', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); });
+        canvas.addEventListener('touchmove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); });
+        canvas.addEventListener('touchend', () => { drawing = false; });
+
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        async function loadSubmission() {
+            if (!token) {
+                document.getElementById('loading').innerText = "Token tidak valid.";
+                return;
+            }
+            try {
+                // Fetch all submissions and find matching remote_sign_token in form_data
+                const { data, error } = await supabase.from('submissions').select('*');
+                if (error) throw error;
+
+                let found = null;
+                for (let sub of data) {
+                    try {
+                        const fd = JSON.parse(sub.form_data || '{}');
+                        if (fd.remote_sign_token === token) {
+                            found = sub;
+                            break;
+                        }
+                    } catch (err) {}
+                }
+
+                if (!found) {
+                    document.getElementById('loading').innerText = "Dokumen tidak ditemukan atau token sudah kedaluwarsa.";
+                    return;
+                }
+
+                submissionId = found.id;
+                const fd = JSON.parse(found.form_data || '{}');
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+                document.getElementById('infoText').innerHTML = `
+                    <strong>Nasabah:</strong> ${found.nama}<br>
+                    <strong>Jenis Pinjaman:</strong> ${found.jenis_pinjaman}<br>
+                    <strong>Status:</strong> Menunggu Persetujuan & Tanda Tangan
+                `;
+            } catch (err) {
+                console.error(err);
+                document.getElementById('loading').innerText = "Gagal memuat data dari server.";
+            }
+        }
+
+        async function submitSignature() {
+            if (!submissionId) return;
+            const dataURL = canvas.toDataURL('image/png');
+            // Remove data:image/png;base64, prefix
+            const base64Data = dataURL.replace(/^data:image\/png;base64,/, "");
+
+            try {
+                // Fetch current submission form_data
+                const { data, error } = await supabase.from('submissions').select('form_data').eq('id', submissionId).single();
+                if (error) throw error;
+
+                const fd = JSON.parse(data.form_data || '{}');
+                fd.remote_sign_status = "SIGNED";
+                fd.remote_sign_signature = base64Data;
+
+                const { error: updateError } = await supabase.from('submissions')
+                    .update({ form_data: JSON.stringify(fd) })
+                    .eq('id', submissionId);
+
+                if (updateError) throw updateError;
+
+                document.getElementById('content').style.display = 'none';
+                document.getElementById('successMessage').style.display = 'block';
+            } catch (err) {
+                alert("Gagal mengirim tanda tangan: " + err.message);
+            }
+        }
+
+        loadSubmission();
+    </script>
+</body>
+</html>
