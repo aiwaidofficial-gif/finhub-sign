@@ -66,6 +66,7 @@
             padding: 10px;
             border-radius: 6px;
             font-size: 13px;
+            margin-top: 10px;
         }
     </style>
 </head>
@@ -84,6 +85,7 @@
             <p>✅ Tanda tangan berhasil dikirim!</p>
             <p style="font-size: 14px; color: #666; font-weight: normal;">Anda dapat menutup halaman ini.</p>
         </div>
+        <div id="errorBox"></div>
     </div>
 
     <script>
@@ -102,8 +104,9 @@
         let drawing = false;
 
         function resizeCanvas() {
-            canvas.width = canvas.offsetWidth;
-            canvas.height = canvas.offsetHeight;
+            if (!canvas) return;
+            canvas.width = canvas.offsetWidth || 400;
+            canvas.height = canvas.offsetHeight || 200;
         }
         window.onload = resizeCanvas;
         window.onresize = resizeCanvas;
@@ -115,31 +118,40 @@
             return { x: clientX - rect.left, y: clientY - rect.top };
         }
 
-        canvas.addEventListener('mousedown', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
-        canvas.addEventListener('mousemove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
-        canvas.addEventListener('mouseup', () => { drawing = false; });
-        canvas.addEventListener('mouseleave', () => { drawing = false; });
+        if (canvas) {
+            canvas.addEventListener('mousedown', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
+            canvas.addEventListener('mousemove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+            canvas.addEventListener('mouseup', () => { drawing = false; });
+            canvas.addEventListener('mouseleave', () => { drawing = false; });
 
-        canvas.addEventListener('touchstart', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); });
-        canvas.addEventListener('touchmove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); });
-        canvas.addEventListener('touchend', () => { drawing = false; });
+            canvas.addEventListener('touchstart', (e) => { drawing = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); });
+            canvas.addEventListener('touchmove', (e) => { if (!drawing) return; const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); });
+            canvas.addEventListener('touchend', () => { drawing = false; });
+        }
 
         function clearCanvas() {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
         function initPage() {
-            if (!token) {
-                document.getElementById('loading').innerHTML = "<div class='error'>Token tidak valid atau tidak ditemukan di URL.</div>";
-                return;
-            }
+            try {
+                if (!token) {
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('errorBox').innerHTML = "<div class='error'>Token tidak valid atau tidak ditemukan di URL.</div>";
+                    return;
+                }
 
-            document.getElementById('loading').style.display = 'none';
-            document.getElementById('content').style.display = 'block';
-            document.getElementById('infoText').innerHTML = `
-                <strong>Nama Nasabah:</strong> ${customerName}<br>
-                <strong>Status:</strong> Menunggu Persetujuan & Tanda Tangan
-            `;
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('content').style.display = 'block';
+                document.getElementById('infoText').innerHTML = `
+                    <strong>Nama Nasabah:</strong> ${customerName}<br>
+                    <strong>Status:</strong> Menunggu Persetujuan & Tanda Tangan
+                `;
+                setTimeout(resizeCanvas, 100);
+            } catch (err) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('errorBox').innerHTML = `<div class='error'>Init Error: ${err.message}</div>`;
+            }
         }
 
         async function submitSignature() {
@@ -158,6 +170,8 @@
                         'Authorization': `Bearer ${SUPABASE_KEY}`
                     }
                 });
+
+                if (!getRes.ok) throw new Error("Gagal membaca data pengajuan dari server (Status: " + getRes.status + ")");
                 const rows = await getRes.json();
                 if (!rows || rows.length === 0) throw new Error("Data pengajuan tidak ditemukan di server");
 
@@ -176,7 +190,7 @@
                     body: JSON.stringify({ form_data: JSON.stringify(fd) })
                 });
 
-                if (!patchRes.ok) throw new Error("Gagal menyimpan tanda tangan ke server");
+                if (!patchRes.ok) throw new Error("Gagal menyimpan tanda tangan ke server (Status: " + patchRes.status + ")");
 
                 document.getElementById('content').style.display = 'none';
                 document.getElementById('successMessage').style.display = 'block';
