@@ -90,7 +90,7 @@
     <script>
         const SUPABASE_URL = "https://uismkslbmgrhcksmzrxg.supabase.co";
         const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVpc21rc2xibWdyaGNrc216cnhnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNjEzNDMsImV4cCI6MjA5NzkzNzM0M30.BZmwG1C85PpBK_kx2Miye2B1iHxiaCbi3GGfHljgbu4";
-        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         const urlParams = new URLSearchParams(window.location.search);
         const token = urlParams.get('token');
@@ -133,7 +133,7 @@
                 return;
             }
             try {
-                const { data, error } = await supabase.from('submissions').select('*');
+                const { data, error } = await supabaseClient.from('submissions').select('*');
                 if (error) throw error;
 
                 let found = null;
@@ -174,14 +174,14 @@
             const base64Data = dataURL.replace(/^data:image\/png;base64,/, "");
 
             try {
-                const { data, error } = await supabase.from('submissions').select('form_data').eq('id', submissionId).single();
+                const { data, error } = await supabaseClient.from('submissions').select('form_data').eq('id', submissionId).single();
                 if (error) throw error;
 
                 const fd = JSON.parse(data.form_data || '{}');
                 fd.remote_sign_status = "SIGNED";
                 fd.remote_sign_signature = base64Data;
 
-                const { error: updateError } = await supabase.from('submissions')
+                const { error: updateError } = await supabaseClient.from('submissions')
                     .update({ form_data: JSON.stringify(fd) })
                     .eq('id', submissionId);
 
